@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Starlight Drift — a quiet space exploration game</title>
+<style>
+  :root {
+    --panel: rgba(8, 14, 28, 0.78);
+    --panel-edge: rgba(140, 190, 255, 0.28);
+    --ink: #dfeaff;
+    --dim: #9db4d8;
+    --gold: #ffd98a;
+    --teal: #7fe3d0;
+    --rose: #ff9db1;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070f; }
+  body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: var(--ink); }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .hud { position: fixed; z-index: 5; pointer-events: none; }
+  .panel { background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 10px;
+    backdrop-filter: blur(3px); box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45); }
+
+  /* Top bar: title + resources */
+  #topbar { top: 12px; left: 12px; right: 12px; display: flex; align-items: center; gap: 18px;
+    padding: 9px 16px; }
+  #topbar .title { font-size: 19px; letter-spacing: 3px; font-weight: 700; color: #fff; white-space: nowrap; }
+  #topbar .title small { display: block; font-size: 10px; letter-spacing: 2px; color: var(--dim); font-weight: 400; }
+  .res { display: flex; gap: 16px; margin-left: auto; align-items: center; flex-wrap: wrap; }
+  .res .cell { text-align: right; line-height: 1.25; }
+  .res .cell .k { font-size: 10px; letter-spacing: 1.5px; color: var(--dim); }
+  .res .cell .v { font-size: 16px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+  .res .cell .v.gold { color: var(--gold); }
+  .res .cell .v.teal { color: var(--teal); }
+  #fuelWrap { width: 150px; }
+  #fuelBarOuter { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden; margin-top: 3px; }
+  #fuelBar { height: 100%; width: 100%; border-radius: 4px;
+    background: linear-gradient(90deg, #3fa9ff, #7fe3d0); transition: width 0.25s ease; }
+  #fuelBar.low { background: linear-gradient(90deg, #ff7a6b, #ffb36b); }
+
+  /* Left: star chart objectives */
+  #chart { top: 76px; left: 12px; width: 238px; padding: 12px 14px; }
+  #chart h2, #logPanel h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: 2px; color: var(--dim); font-weight: 600; }
+  #chartList { list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 1.5; }
+  #chartList li { padding: 3px 0 3px 18px; position: relative; color: var(--dim); cursor: pointer; pointer-events: auto; }
+  #chartList li::before { content: "○"; position: absolute; left: 0; color: var(--dim); }
+  #chartList li.found { color: var(--ink); }
+  #chartList li.found::before { content: "●"; color: var(--teal); }
+  #chartList li.target::after { content: " ◂ NAV"; color: var(--gold); font-size: 10px; letter-spacing: 1px; }
+  #chartList li .dist { float: right; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  #chartList li .fade { display: block; font-size: 10px; letter-spacing: 1px; color: var(--gold); }
+  #chartHint { margin: 9px 0 0; font-size: 11px; line-height: 1.5; color: var(--dim); }
+  #deepBtn { margin-top: 10px; width: 100%; }
+
+  /* Bottom left: discovery log */
+  #logPanel { left: 12px; bottom: 12px; width: 430px; max-width: calc(100vw - 24px); padding: 10px 14px; }
+  #logList { list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 1.55; }
+  #logList li { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #logList li .sol { color: var(--gold); font-variant-numeric: tabular-nums; }
+  #logList li.fresh { color: #fff; }
+  #logList li.old { color: var(--dim); }
+
+  /* Bottom right: controls */
+  #controls { right: 12px; bottom: 12px; padding: 10px 14px; text-align: right; font-size: 12px; line-height: 1.6; color: var(--dim); }
+  #controls b { color: var(--ink); }
+  #controls .btnrow { margin-top: 7px; display: flex; gap: 8px; justify-content: flex-end; }
+
+  button { pointer-events: auto; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600;
+    color: #06101f; background: var(--teal); border: none; border-radius: 7px; padding: 7px 13px; }
+  button:hover { filter: brightness(1.12); }
+  button:disabled { opacity: 0.45; cursor: default; filter: none; }
+  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--panel-edge); }
+  button.warn { background: var(--gold); }
+
+  /* Centre: toast + upgrade panel */
+  #toast { top: 84px; left: 50%; transform: translateX(-50%); padding: 10px 22px; font-size: 15px;
+    font-weight: 600; color: #fff; text-align: center; opacity: 0; transition: opacity 0.4s ease; }
+  #toast.show { opacity: 1; }
+  #toast small { display: block; font-size: 12px; font-weight: 400; color: var(--dim); margin-top: 2px; }
+  #dockPanel { top: 50%; left: 50%; transform: translate(-50%, -50%); width: 460px; max-width: calc(100vw - 32px);
+    padding: 18px 20px; pointer-events: auto; }
+  #dockPanel h2 { margin: 0 0 4px; font-size: 17px; letter-spacing: 1px; }
+  #dockPanel p { margin: 4px 0 12px; font-size: 13px; color: var(--dim); line-height: 1.5; }
+  .upg { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid rgba(140,190,255,0.16); font-size: 13px; }
+  .upg .name { flex: 1; }
+  .upg .name small { display: block; color: var(--dim); font-size: 11px; }
+  .upg .pips { color: var(--gold); letter-spacing: 2px; }
+  #dockPanel .btnrow { display: flex; gap: 8px; margin-top: 14px; }
+  .hidden { display: none !important; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Starlight Drift: fly a small survey ship across a star chart, scan planets and ruins, gather ore and relics, and upgrade your ship"></canvas>
+
+<header id="topbar" class="hud panel">
+  <div class="title">STARLIGHT DRIFT<small>QUIET SURVEY OF THE VELLA REACH</small></div>
+  <div class="res">
+    <div class="cell" id="fuelWrap"><div class="k">FUEL</div><div id="fuelBarOuter"><div id="fuelBar"></div></div><div class="v" id="fuelText">100</div></div>
+    <div class="cell"><div class="k">ORE</div><div class="v" id="oreText">0</div></div>
+    <div class="cell"><div class="k">RELICS</div><div class="v teal" id="relicText">0</div></div>
+    <div class="cell"><div class="k">CREDITS</div><div class="v gold" id="creditText">0</div></div>
+    <div class="cell"><div class="k">CHARTED</div><div class="v" id="chartText">0 / 6</div></div>
+    <div class="cell"><div class="k">SOL</div><div class="v" id="solText">1.0</div></div>
+  </div>
+</header>
+
+<aside id="chart" class="hud panel">
+  <h2>STAR CHART — CLICK A SITE TO SET NAV</h2>
+  <ul id="chartList"></ul>
+  <p id="chartHint">Fly close, press <b>E</b> or SCAN. Fuel is a decision: every burn costs, the base refuels free.</p>
+  <button id="deepBtn" class="warn hidden">ENTER DEEP SPACE ▸</button>
+</aside>
+
+<section id="logPanel" class="hud panel">
+  <h2>DISCOVERY LOG</h2>
+  <ul id="logList"></ul>
+</section>
+
+<div id="controls" class="hud panel">
+  <div><b>W / ↑</b> thrust &nbsp; <b>A D</b> steer &nbsp; <b>S</b> brake</div>
+  <div><b>E</b> scan &nbsp; <b>Click</b> a site to navigate &nbsp; <b>M</b> music</div>
+  <div class="btnrow">
+    <button id="scanBtn">SCAN (E)</button>
+    <button id="dockBtn" class="ghost" disabled>DOCK</button>
+    <button id="musicBtn" class="ghost">♪ MUSIC ON</button>
+  </div>
+</div>
+
+<div id="toast" class="hud panel"></div>
+
+<section id="dockPanel" class="hud panel hidden">
+  <h2>HARBORLIGHT STATION</h2>
+  <p id="dockText">Docked. Fuel topped up, hull warm. Spend what you found on the ship — the Reach rewards going further.</p>
+  <div class="upg"><div class="name">Engine<small>Stronger thrust, gentler fuel burn</small></div><span class="pips" id="enginePips">●○○</span><button id="buyEngine">UPGRADE</button></div>
+  <div class="upg"><div class="name">Fuel tank<small>+50 fuel capacity</small></div><span class="pips" id="tankPips">●○○</span><button id="buyTank">UPGRADE</button></div>
+  <div class="upg"><div class="name">Scanner<small>Scan from further away</small></div><span class="pips" id="scanPips">●○○</span><button id="buyScanner">UPGRADE</button></div>
+  <div class="btnrow">
+    <button id="sellBtn">SELL ORE</button>
+    <button id="undockBtn" class="ghost">LAUNCH ▸</button>
+  </div>
+</section>
+
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
